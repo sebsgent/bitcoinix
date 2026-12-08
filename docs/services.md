@@ -7,6 +7,7 @@ user, unless they say otherwise.
 ## Node administration
 
 - [Nodeinfo](service/nodeinfo.md): service addresses, versions and node IDs.
+- [bxctl collector](service/bxctl.md): read-only node status as JSON.
 - [SSH](service/sshd.md): connect and deploy through the node's onion service.
 - [Backups](service/backups.md): node data, Bitcoin wallets and Lightning recovery files.
 

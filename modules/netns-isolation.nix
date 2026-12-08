@@ -495,6 +495,11 @@ in {
         id = 34;
         connections = [ config.services.unbeholden-lnurl.backend "nginx" ];
       };
+      bxctl = {
+        id = 38;
+        connections = [ "bitcoind" "lnd" ];
+        # Reads Core Lightning's status from a file of bxctl-clightning-probe
+      };
       unbeholden-wallet = {
         id = 33;
         connections = [ config.services.unbeholden-wallet.electrumServer "nginx" ];

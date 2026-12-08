@@ -24,6 +24,7 @@
   - [Version 0.1.5](release-notes/0.1.5.md)
 - [Using services](services.md)
   - [Nodeinfo](service/nodeinfo.md)
+  - [bxctl collector](service/bxctl.md)
   - [SSH](service/sshd.md)
   - [Backups](service/backups.md)
   - [electrs and Fulcrum](service/electrs.md)

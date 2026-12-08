@@ -768,6 +768,91 @@ def test_unbeholden_wallet():
     )
 
 
+@test("bxctl")
+def test_bxctl():
+    data = test_data["bxctl"]
+    assert_running("bxctl")
+    assert_running("bxctl-units-probe")
+    read = f"socat -u UNIX-CONNECT:{data['socket']} -"
+    sources = ["system", "units", "bitcoind"]
+    if data["lnd"]:
+        sources.append("lnd")
+    if data["clightning"]:
+        assert_running("bxctl-clightning-probe")
+        sources.append("clightning")
+    ready = " and ".join(f'.sources["{s}"].updated_at != null' for s in sources)
+    wait_until(f"runuser -u operator -- {read} | jq -e '{ready}'",
+               timeout=300, active_unit="bxctl")
+    raw = succeed(f"runuser -u operator -- {read}")
+    info = json.loads(raw)
+    assert info["schema"] == 1, info
+    for name in sources:
+        assert info["sources"][name]["error"] is None, (name, info["sources"][name])
+    system = info["sources"]["system"]["data"]
+    assert system["memory"]["total_bytes"] > 0, system
+    root = next(disk for disk in system["disks"] if disk["name"] == "root")
+    assert root["total_bytes"] > 0, root
+    assert info["sources"]["units"]["data"]["bitcoind"]["active_state"] == "active", info
+    assert isinstance(info["sources"]["bitcoind"]["data"]["blocks"], int), info
+    assert "localaddresses" not in raw
+    assert_file_metadata("/run/bxctl-units-probe/units.json", owner="bxctl-units",
+                         group="bxctl-probe", mode="640", file_type="regular file")
+
+    # Only members of group `bxctl`, like the operator, can connect
+    machine.fail(f"runuser -u nobody -- {read}")
+
+    # Node identities stay out of the snapshot
+    if data["lnd"]:
+        assert "num_active_channels" in info["sources"]["lnd"]["data"], info
+        pubkey = succeed("runuser -u operator -- lncli getinfo | jq -r .identity_pubkey").strip()
+        assert pubkey and pubkey not in raw
+    if data["clightning"]:
+        assert "num_peers" in info["sources"]["clightning"]["data"], info
+        node_id = succeed("runuser -u operator -- lightning-cli getinfo | jq -r .id").strip()
+        assert node_id and node_id not in raw
+        probe = "/run/bxctl-clightning-probe/getinfo.json"
+        assert node_id not in succeed(f"cat {probe}")
+        assert_file_metadata(probe, owner="clightning", group="bxctl-probe", mode="640",
+                             file_type="regular file")
+
+    # The collector's user is in none of the groups of the services, and can't
+    # change units
+    groups = set(succeed("id -nG bxctl-collector").split())
+    assert groups <= {"bxctl-collector", "bxctl-probe"}, groups
+    status, out = machine.execute(
+        "runuser -u bxctl-collector -- systemctl --no-ask-password reset-failed bitcoind 2>&1")
+    assert status != 0 and ("Access denied" in out or "authentication required" in out), out
+
+    # Its bitcoind RPC user can only read. Each denied call would fail
+    # harmlessly with an RPC error if it got past the whitelist.
+    def rpc(call):
+        _, out = machine.execute(
+            "bitcoin-cli -rpcuser=bxctl -rpcpassword=$(cat /secrets/bitcoin-rpcpassword-bxctl)"
+            f" {call} 2>&1"
+        )
+        assert "Could not connect" not in out and "Authorization failed" not in out, out
+        return "server returned HTTP error 403" not in out
+    assert rpc("getblockchaininfo")
+    for call in ["getpeerinfo", "getnodeaddresses", "sendrawtransaction 00",
+                 "setban 192.0.2.1 remove", "signmessagewithprivkey 00 00",
+                 "generatetoaddress 1 invalid", "getblocktemplate '{\"rules\":[\"segwit\"]}'"]:
+        assert not rpc(call), f"bxctl RPC user may call {call}"
+
+    # Its lnd macaroon only reads lnd's info
+    if data["lnd"]:
+        lnd = dict(test_data["lnd-macaroons"], restPort=data["lndRestPort"])
+        macaroon = "/run/lnd/bxctl.macaroon"
+        assert_file_metadata(macaroon, owner="bxctl-collector", mode="400",
+                             file_type="regular file")
+        assert lnd_check_permissions(lnd, macaroon, "/lnrpc.Lightning/GetInfo").get("valid") is True
+        for rpc_name in ["/lnrpc.Lightning/WalletBalance", "/lnrpc.Lightning/ListChannels",
+                         "/lnrpc.Lightning/ListPeers", "/lnrpc.Lightning/NewAddress",
+                         "/lnrpc.Lightning/SendCoins", "/lnrpc.Lightning/ConnectPeer",
+                         "/routerrpc.Router/SendPaymentV2"]:
+            response = lnd_check_permissions(lnd, macaroon, rpc_name)
+            assert response.get("message") == "permission denied", (rpc_name, response)
+
+
 @test("nodeinfo")
 def test_nodeinfo():
     status, _ = machine.execute("systemctl is-enabled --quiet onion-addresses 2> /dev/null")

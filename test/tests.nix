@@ -38,6 +38,8 @@ let
         (mkIfTest "lnd" [ openssl ])
         # Needed to authenticate with charge-lnd's macaroon
         (mkIfTest "charge-lnd" [ curl xxd ])
+        # Reads the collector's socket, checks its lnd macaroon
+        (mkIfTest "bxctl" [ socat curl xxd ])
         # Compare the certificate in a connection URL with the live TLS certificate
         (mkIfTest "lnconnect-clnrest-cert" [ openssl ])
         # Creates the cert of a fake RTL backend
@@ -174,6 +176,7 @@ let
         # The units that must be restricted, independent of how they're selected
         expected = [ "nb-tor-enforce-custom" ]
           ++ optional cfg.charge-lnd.enable "charge-lnd"
+          ++ optional cfg.bxctl.enable "bxctl"
           ++ optional cfg.unbeholden-wallet.enable "unbeholden-wallet"
           ++ optional (cfg.btcpayserver.enable && cfg.nbxplorer.tor.enforce) "nbxplorer"
           ++ filter (service: cfg.${service}.enable && cfg.${service}.tor.enforce) [
@@ -430,6 +433,14 @@ let
       services.btcpayserver.lightningBackend = mkDefault "lnd";
       test.data.btcpayserver = { inherit (cfg.btcpayserver) lightningBackend; };
 
+      tests.bxctl = cfg.bxctl.enable;
+      test.data.bxctl = {
+        inherit (cfg.bxctl) socket;
+        lnd = cfg.lnd.enable;
+        clightning = cfg.clightning.enable;
+        lndRestPort = cfg.lnd.restPort;
+      };
+
       tests.nodeinfo = config.nix-bitcoin.nodeinfo.enable;
       # The version of the package each enabled service runs
       test.data.nodeinfo-versions = mapAttrs (_: pkg: pkg.version)
@@ -568,6 +579,7 @@ let
       services.fulcrum.enable = true;
       services.btcpayserver.enable = true;
       services.backups.enable = true;
+      services.bxctl.enable = true;
 
       nix-bitcoin.nodeinfo.enable = true;
 
@@ -617,6 +629,7 @@ let
       services.electrs.enable = true;
       services.fulcrum.enable = true;
       services.btcpayserver.enable = true;
+      services.bxctl.enable = true;
     };
 
     # netns and regtest, without secure-node.nix

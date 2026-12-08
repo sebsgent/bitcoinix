@@ -35,6 +35,7 @@
     ./onion-services.nix
     ./netns-isolation.nix
     ./nodeinfo.nix
+    ./bxctl.nix
     ./backups.nix
   ];
 

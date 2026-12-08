@@ -32,6 +32,7 @@ TEST_PHASES = (
         "unbeholden-lnurl",
         "cdk-mintd",
         "orchard",
+        "bxctl",
         "nodeinfo",
         "secure-node",
         "onion-addresses",
